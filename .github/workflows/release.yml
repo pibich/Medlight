@@ -19,10 +19,8 @@ jobs:
             args: '--bundles nsis'
           - platform: ubuntu-22.04
             args: '--bundles deb,appimage'
-          - platform: macos-latest
-            args: '--target aarch64-apple-darwin --bundles dmg'
-          - platform: macos-latest
-            args: '--target x86_64-apple-darwin --bundles dmg'
+          - platform: macos-14
+            args: '--target universal-apple-darwin --bundles dmg'
 
     runs-on: ${{ matrix.platform }}
     steps:
@@ -37,7 +35,7 @@ jobs:
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ matrix.platform == 'macos-14' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
