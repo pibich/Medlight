@@ -1,6 +1,6 @@
 [package]
 name = "medlight"
-version = "0.4.0"
+version = "0.4.1"
 edition = "2021"
 authors = ["PIBI OpenSource"]
 description = "Medlight — Lightweight Media Browser for Spotify & YouTube built with Rust and Tauri v2"

@@ -56,6 +56,7 @@ struct AppConfig {
     config: Mutex<PersistedConfig>,
     startup_dns: String,
     config_path: PathBuf,
+    #[cfg(target_os = "windows")]
     eb_webview_dir: PathBuf,
     sys: Mutex<System>,
 }
@@ -538,7 +539,8 @@ fn sync_content_adblock(app: &tauri::AppHandle) {
     }
 }
 
-fn apply_webview2_doh_local_state(eb_webview_dir: &PathBuf, dns: &str) {
+#[cfg(target_os = "windows")]
+fn apply_webview2_doh_local_state(eb_webview_dir: &Path, dns: &str) {
     let _ = fs::create_dir_all(eb_webview_dir);
     let local_state_path = eb_webview_dir.join("Local State");
 
@@ -572,6 +574,7 @@ fn apply_webview2_doh_local_state(eb_webview_dir: &PathBuf, dns: &str) {
     }
 }
 
+#[cfg(target_os = "windows")]
 fn apply_browser_args() {
     let args = "--disable-popup-blocking --enable-features=EncryptedClientHello,UseDnsHttpsSvcb,UseDnsHttpsSvcbAlpn";
     let existing = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGS").unwrap_or_default();
@@ -581,6 +584,18 @@ fn apply_browser_args() {
         format!("{} {}", existing, args)
     };
     std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGS", combined);
+}
+
+#[cfg(target_os = "linux")]
+fn apply_linux_webkit_tuning() {
+    // Prevent WebKitGTK DMA-BUF stutter / blank frames on NVIDIA & Wayland
+    if std::env::var("WEBKIT_DISABLE_DMABUF_RENDERER").is_err() {
+        let is_wayland = std::env::var("WAYLAND_DISPLAY").is_ok();
+        let is_nvidia = Path::new("/proc/driver/nvidia/version").exists();
+        if is_wayland || is_nvidia {
+            std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+        }
+    }
 }
 
 fn show_main_window(app: &tauri::AppHandle) {
@@ -824,14 +839,27 @@ fn get_private_working_set_bytes(pid: u32) -> Option<u64> {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn get_linux_pss_bytes(pid: u32) -> Option<u64> {
+    let content = fs::read_to_string(format!("/proc/{}/smaps_rollup", pid)).ok()?;
+    for line in content.lines() {
+        if let Some(rest) = line.strip_prefix("Pss:") {
+            let kb: u64 = rest.split_whitespace().next()?.parse().ok()?;
+            return Some(kb * 1024);
+        }
+    }
+    None
+}
+
 #[tauri::command]
 fn get_ram_mb(state: tauri::State<'_, AppConfig>) -> u64 {
     let mut sys = state.sys.lock().unwrap();
-    sys.refresh_processes_specifics(
-        ProcessesToUpdate::All,
-        true,
-        ProcessRefreshKind::nothing(),
-    );
+    #[cfg(target_os = "windows")]
+    let refresh_kind = ProcessRefreshKind::nothing();
+    #[cfg(not(target_os = "windows"))]
+    let refresh_kind = ProcessRefreshKind::nothing().with_memory();
+
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, refresh_kind);
 
     let root_pid = Pid::from_u32(std::process::id());
     let mut tree: HashSet<Pid> = HashSet::new();
@@ -861,7 +889,12 @@ fn get_ram_mb(state: tauri::State<'_, AppConfig>) -> u64 {
             {
                 get_private_working_set_bytes(pid.as_u32()).unwrap_or(0)
             }
-            #[cfg(not(target_os = "windows"))]
+            #[cfg(target_os = "linux")]
+            {
+                get_linux_pss_bytes(pid.as_u32())
+                    .unwrap_or_else(|| sys.process(*pid).map(|p| p.memory()).unwrap_or(0))
+            }
+            #[cfg(all(not(target_os = "windows"), not(target_os = "linux")))]
             {
                 sys.process(*pid).map(|p| p.memory()).unwrap_or(0)
             }
@@ -957,7 +990,7 @@ async fn open_manager(app: tauri::AppHandle) {
         .title("Manage Websites")
         .inner_size(460.0, 520.0)
         .resizable(false)
-        .decorations(false)
+        .decorations(cfg!(target_os = "linux"))
         .always_on_top(true)
         .focused(true)
         .skip_taskbar(true)
@@ -1014,6 +1047,7 @@ fn cycle_dns(state: tauri::State<'_, AppConfig>) -> (String, bool) {
     };
     cfg.dns = next.to_string();
     save_config(&state.config_path, &cfg);
+    #[cfg(target_os = "windows")]
     apply_webview2_doh_local_state(&state.eb_webview_dir, &cfg.dns);
     let restart_needed = cfg.dns != state.startup_dns;
     (cfg.dns.clone(), restart_needed)
@@ -1097,13 +1131,20 @@ fn main() {
                 .unwrap_or_else(|| cfg.sites[0].clone());
             ACTIVE_SITE_ADBLOCK.store(active_site.adblock, Ordering::Relaxed);
 
-            let eb_webview_dir = app
-                .path()
-                .app_local_data_dir()
-                .unwrap_or_else(|_| PathBuf::from("."))
-                .join("EBWebView");
-            apply_webview2_doh_local_state(&eb_webview_dir, &cfg.dns);
-            apply_browser_args();
+            #[cfg(target_os = "windows")]
+            let eb_webview_dir = {
+                let dir = app
+                    .path()
+                    .app_local_data_dir()
+                    .unwrap_or_else(|_| PathBuf::from("."))
+                    .join("EBWebView");
+                apply_webview2_doh_local_state(&dir, &cfg.dns);
+                apply_browser_args();
+                dir
+            };
+
+            #[cfg(target_os = "linux")]
+            apply_linux_webkit_tuning();
 
             let startup_dns = cfg.dns.clone();
             let initial_sites = cfg.sites.clone();
@@ -1112,6 +1153,7 @@ fn main() {
                 config: Mutex::new(cfg),
                 startup_dns,
                 config_path,
+                #[cfg(target_os = "windows")]
                 eb_webview_dir,
                 sys: Mutex::new(System::new()),
             });
