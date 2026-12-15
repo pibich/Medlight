@@ -23,7 +23,7 @@
 
 ## Instalasi
 
-1. Unduh file installer terbaru (`Medlight_0.3.0_x64-setup.exe` untuk Windows, `.deb`/`.AppImage` untuk Linux, atau `.dmg` untuk macOS) dari halaman [Releases](https://github.com/pibich/Medlight/releases).
+1. Unduh file installer terbaru (`Medlight_0.3.1_x64-setup.exe` untuk Windows, `.deb`/`.AppImage` untuk Linux, atau `.dmg` untuk macOS) dari halaman [Releases](https://github.com/pibich/Medlight/releases).
 2. Jalankan installer dan ikuti petunjuk instalasi.
 
 ## Build dari Source

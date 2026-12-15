@@ -32,6 +32,19 @@ struct AppConfig {
 
 const ADBLOCK_INIT_SCRIPT: &str = r#"
 (function() {
+  // Only run AdBlock on media playback hosts; never touch login/OAuth/CAPTCHA domains
+  const host = (window.location && window.location.hostname) || '';
+  const isMediaHost =
+    host === 'www.youtube.com' ||
+    host === 'm.youtube.com' ||
+    host === 'music.youtube.com' ||
+    host === 'open.spotify.com' ||
+    host === 'www.twitch.tv' ||
+    host === 'm.twitch.tv' ||
+    host === 'www.bilibili.com' ||
+    host === 'www.bilibili.tv';
+  if (!isMediaHost) return;
+
   if (window.__MEDLIGHT_ADBLOCK_INIT__) return;
   window.__MEDLIGHT_ADBLOCK_INIT__ = true;
   window.__MEDLIGHT_ADBLOCK__ = true;
@@ -41,12 +54,16 @@ const ADBLOCK_INIT_SCRIPT: &str = r#"
     /googlesyndication\.com/i,
     /googleadservices\.com/i,
     /adservice\.google\./i,
+    /imasdk\.googleapis\.com/i,
+    /amazon-adsystem\.com/i,
     /youtube\.com\/pagead\//i,
     /youtube\.com\/api\/stats\/ads/i,
     /youtube\.com\/ptracking/i,
     /adeventtracker\.spotify\.com/i,
     /spclient\.wg\.spotify\.com\/ads\//i,
-    /audio-ak-spotify-com\.akamaized\.net\/.*ad/i
+    /audio-ak-spotify-com\.akamaized\.net\/.*ad/i,
+    /spade\.twitch\.tv/i,
+    /cm\.bilibili\.com/i
   ];
 
   const isAdUrl = (url) => {
@@ -238,26 +255,28 @@ fn save_settings(path: &PathBuf, adblock: bool, dns: &str) {
     let _ = fs::write(path, body);
 }
 
-fn apply_dns_env(dns: &str) {
-    let flags = match dns {
-        "cloudflare" => Some(
-            "--dns-over-https-mode=secure --dns-over-https-templates=https://cloudflare-dns.com/dns-query",
-        ),
-        "adguard" => Some(
-            "--dns-over-https-mode=secure --dns-over-https-templates=https://dns.adguard-dns.com/dns-query",
-        ),
-        _ => None,
-    };
-
-    if let Some(f) = flags {
-        let existing = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGS").unwrap_or_default();
-        let combined = if existing.is_empty() {
-            f.to_string()
-        } else {
-            format!("{} {}", existing, f)
-        };
-        std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGS", combined);
+fn apply_browser_args(dns: &str) {
+    let mut args: Vec<&str> = vec!["--disable-popup-blocking"];
+    match dns {
+        "cloudflare" => {
+            args.push("--dns-over-https-mode=secure");
+            args.push("--dns-over-https-templates=https://cloudflare-dns.com/dns-query");
+        }
+        "adguard" => {
+            args.push("--dns-over-https-mode=secure");
+            args.push("--dns-over-https-templates=https://dns.adguard-dns.com/dns-query");
+        }
+        _ => {}
     }
+
+    let existing = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGS").unwrap_or_default();
+    let joined = args.join(" ");
+    let combined = if existing.is_empty() {
+        joined
+    } else {
+        format!("{} {}", existing, joined)
+    };
+    std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGS", combined);
 }
 
 fn show_main_window(app: &tauri::AppHandle) {
@@ -527,7 +546,7 @@ fn main() {
                 .join("settings.cfg");
             let (adblock, dns) = load_settings(&config_path);
             ADBLOCK_ENABLED.store(adblock, Ordering::Relaxed);
-            apply_dns_env(&dns);
+            apply_browser_args(&dns);
 
             app.manage(AppConfig {
                 dns: Mutex::new(dns.clone()),
@@ -565,7 +584,16 @@ fn main() {
                 LogicalSize::new(current_size.width, TOOLBAR_HEIGHT),
             )?;
 
+            #[cfg(target_os = "windows")]
+            const DESKTOP_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+            #[cfg(target_os = "macos")]
+            const DESKTOP_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+            #[cfg(target_os = "linux")]
+            const DESKTOP_UA: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
             let content_builder = WebviewBuilder::new("content", WebviewUrl::External(url))
+                .user_agent(DESKTOP_UA)
+                .on_new_window(|_url, _features| tauri::webview::NewWindowResponse::Allow)
                 .initialization_script(ADBLOCK_INIT_SCRIPT)
                 .on_page_load(|webview, _payload| {
                     let enabled = ADBLOCK_ENABLED.load(Ordering::Relaxed);
