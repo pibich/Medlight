@@ -53,9 +53,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tauriScript: npx --yes @tauri-apps/cli@2
-          tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.3.0' }}
-          releaseName: 'Medlight ${{ github.ref_type == 'tag' && github.ref_name || 'v0.3.0' }}'
+          tauriScript: "npx --yes @tauri-apps/cli@2"
+          tagName: "${{ github.ref_type == 'tag' && github.ref_name || 'v0.3.0' }}"
+          releaseName: "Medlight ${{ github.ref_type == 'tag' && github.ref_name || 'v0.3.0' }}"
           releaseBody: 'Cross-platform release of **Medlight** (Windows, Linux, macOS) by PIBI OpenSource.'
           releaseDraft: false
           prerelease: false
