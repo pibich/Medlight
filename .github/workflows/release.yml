@@ -11,18 +11,7 @@ permissions:
 
 jobs:
   publish-tauri:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: windows-latest
-            args: '--bundles nsis'
-          - platform: ubuntu-22.04
-            args: '--bundles deb,appimage'
-          - platform: macos-15-intel
-            args: '--target universal-apple-darwin --bundles dmg'
-
-    runs-on: ${{ matrix.platform }}
+    runs-on: windows-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -34,17 +23,9 @@ jobs:
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.platform == 'macos-15-intel' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
-
-      - name: Install Linux dependencies
-        if: matrix.platform == 'ubuntu-22.04'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
 
       - name: Build and upload release artifacts
         uses: tauri-apps/tauri-action@v0
@@ -54,7 +35,7 @@ jobs:
           tauriScript: "npx --yes @tauri-apps/cli@2"
           tagName: "${{ github.ref_type == 'tag' && github.ref_name || 'v0.4.1' }}"
           releaseName: "Medlight ${{ github.ref_type == 'tag' && github.ref_name || 'v0.4.1' }}"
-          releaseBody: 'Cross-platform release of **Medlight** (Windows, Linux, macOS) by PIBI OpenSource.'
+          releaseBody: 'Windows release of **Medlight** by PIBI OpenSource.'
           releaseDraft: false
           prerelease: false
-          args: ${{ matrix.args }}
+          args: '--bundles nsis'
